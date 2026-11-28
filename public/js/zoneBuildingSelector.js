@@ -2,6 +2,8 @@ class ZoneBuildingSelector {
 	constructor(zoneSelect, buildingSelect) {
 		this.zoneSelect = zoneSelect;
 		this.buildingSelect = buildingSelect;
+		// Fix: (D6) to prevent delay and overwriting with different zone buildings
+		this.requestId = 0;
 	}
 
 	async loadZones() {
@@ -23,8 +25,10 @@ class ZoneBuildingSelector {
 	}
 
 	async loadBuildings() {
+		// Fix: (D6) to prevent delay and overwriting with different zone buildings
+		// increase id after get request
+		const requestId = ++this.requestId;
 		const zoneId = this.zoneSelect.value;
-
 		let url = '/api/v1/locations';
 
 		if (zoneId) {
@@ -38,7 +42,10 @@ class ZoneBuildingSelector {
 		}
 
 		const buildings = await response.json();
-
+		// Fix: (D6) check the id
+		if (requestId !== this.requestId) {
+			return;
+		}
 		this.buildingSelect.innerHTML = '<option value="">Select building</option>';
 
 		buildings.forEach((building) => {

@@ -11,6 +11,7 @@ app.use('/api/v1/items', require('../items'));
     GET Items
     POST Valid Item
     POST Invalid Item 
+    POST duplicate item
 --*/
 
 // Test GET items
@@ -118,7 +119,7 @@ test('POST duplicate item is rejected', async () => {
 				// there is a duplicated item
 				return { id: 1 };
 			}
-			// say there is no duplicated item in db
+			// No result for other queries
 			return undefined;
 		},
 	}));
