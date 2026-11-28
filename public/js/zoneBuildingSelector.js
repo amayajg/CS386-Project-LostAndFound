@@ -57,3 +57,6 @@ class ZoneBuildingSelector {
 		});
 	}
 }
+if (typeof module !== 'undefined') {
+	module.exports = ZoneBuildingSelector;
+}

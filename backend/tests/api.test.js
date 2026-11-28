@@ -68,6 +68,45 @@ test('GET locations returns the seeded locations', async () => {
 	assert.deepEqual(locations[0], { id: '26', name: 'Adel Mathematics' });
 });
 
+// Test GET campus zones
+test('GET zones returns all campus zones', async () => {
+	const res = await fetch(`${url}/zones`);
+	const zones = await res.json();
+	assert.equal(res.status, 200);
+	assert.equal(zones.length, 3);
+
+	const names = zones.map((zone) => zone.name);
+	assert.ok(names.some((name) => name.includes('North')));
+	assert.ok(names.some((name) => name.includes('Central')));
+	assert.ok(names.some((name) => name.includes('South')));
+});
+
+// Test GET buildings by campus zone
+test('GET locations by zone returns the correct buildings', async () => {
+	// arrange
+	const zones = await (await fetch(`${url}/zones`)).json();
+	const north = zones.find((zone) => zone.name.includes('North'));
+	// act
+	const res = await fetch(`${url}/zones/${north.id}/locations`);
+	const buildings = await res.json();
+	// assert
+	assert.equal(res.status, 200);
+	assert.ok(buildings.length > 0);
+
+	const expected = db
+		.prepare(
+			`
+        SELECT LocationId FROM LocationZone WHERE ZoneId = ?
+    `,
+		)
+		.all(north.id);
+
+	const expectedIds = expected.map((building) => building.LocationId).sort();
+	const actualIds = buildings.map((building) => building.id).sort();
+
+	assert.deepEqual(actualIds, expectedIds);
+});
+
 // Test GET items with category and location names
 test('GET items includes category and location names', async () => {
 	const res = await fetch(`${url}/items?q=headphones`);
@@ -92,7 +131,9 @@ test('GET items with type=found returns only found items', async () => {
 test('GET items search matches name or description, ignoring case', async () => {
 	const byName = await (await fetch(`${url}/items?q=WALLET`)).json();
 	const byDescription = await (await fetch(`${url}/items?q=bose`)).json();
-	const combined = await (await fetch(`${url}/items?type=found&q=wallet`)).json();
+	const combined = await (
+		await fetch(`${url}/items?type=found&q=wallet`)
+	).json();
 
 	assert.deepEqual(namesOf(byName), ['Black Wallet', 'Wallet']);
 	assert.deepEqual(namesOf(byDescription), ['Headphones']);
@@ -153,10 +194,14 @@ test('POST item with an unknown category is rejected and not saved', async () =>
 	assert.deepEqual(search, []);
 });
 // Test GET items filtered by contact email (the home inbox)
-test('GET lost items by email returns only that person\'s reports', async () => {
+test("GET lost items by email returns only that person's reports", async () => {
 	// email matching ignores capital letters
-	const mine = await (await fetch(`${url}/items?type=lost&email=LK123@nau.edu`)).json();
-	const nobody = await (await fetch(`${url}/items?type=lost&email=nobody@nau.edu`)).json();
+	const mine = await (
+		await fetch(`${url}/items?type=lost&email=LK123@nau.edu`)
+	).json();
+	const nobody = await (
+		await fetch(`${url}/items?type=lost&email=nobody@nau.edu`)
+	).json();
 
 	assert.deepEqual(namesOf(mine), ['Black Wallet']);
 	assert.deepEqual(nobody, []);
@@ -164,33 +209,37 @@ test('GET lost items by email returns only that person\'s reports', async () => 
 
 // Test POST duplicate item is rejected
 test('POST duplicate existing item is rejected', async () => {
-    const item = {
-        type: 'lost',
-        name: 'Black Wallet',
-        categoryId: 'C003',
-        description: 'Another black wallet',
-        date: '2026-11-10',
-        locationId: '28',
-    };
-    const res = await fetch(`${url}/items`, {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json'
-        },
-        body: JSON.stringify(item),
-    });
+	const item = {
+		type: 'lost',
+		name: 'Black Wallet',
+		categoryId: 'C003',
+		description: 'Another black wallet',
+		date: '2026-11-10',
+		locationId: '28',
+	};
+	const res = await fetch(`${url}/items`, {
+		method: 'POST',
+		headers: {
+			'Content-Type': 'application/json',
+		},
+		body: JSON.stringify(item),
+	});
 
-    assert.equal(res.status, 400);
+	assert.equal(res.status, 400);
 
-    const count = db.prepare(`
+	const count = db
+		.prepare(
+			`
         SELECT COUNT(*) AS count
         FROM Item
         WHERE Name = ?
         AND CategoryId = ?
         AND LocationId = ?
-    `).get('Black Wallet', 'C003', '28');
+    `,
+		)
+		.get('Black Wallet', 'C003', '28');
 
-    assert.equal(count.count, 1);
+	assert.equal(count.count, 1);
 });
 
 // staff can log the found item that matches a lost report: same name,
@@ -214,7 +263,9 @@ test('POST found item with the same details as a lost report is allowed', async 
 
 // Test GET matches for one lost report
 test('GET matches returns likely found items with limited details', async () => {
-	const lost = db.prepare("SELECT Id FROM Item WHERE Name = 'Black Wallet'").get();
+	const lost = db
+		.prepare("SELECT Id FROM Item WHERE Name = 'Black Wallet'")
+		.get();
 
 	const res = await fetch(`${url}/items/${lost.Id}/matches`);
 	const matches = await res.json();
@@ -235,7 +286,9 @@ test('GET matches puts the best match first', async () => {
 		INSERT INTO Item (Type, Name, CategoryId, Color, Description, Date, LocationId, Status) VALUES
 		('found', 'Wallet', 'C003', 'Black', 'Black wallet with cards', '2026-10-05', '3', 'unclaimed')
 	`);
-	const lost = db.prepare("SELECT Id FROM Item WHERE Name = 'Black Wallet'").get();
+	const lost = db
+		.prepare("SELECT Id FROM Item WHERE Name = 'Black Wallet'")
+		.get();
 
 	const res = await fetch(`${url}/items/${lost.Id}/matches`);
 	const matches = await res.json();
@@ -246,7 +299,9 @@ test('GET matches puts the best match first', async () => {
 });
 
 test('GET matches for a found item or unknown id is rejected', async () => {
-	const found = db.prepare("SELECT Id FROM Item WHERE Name = 'Headphones'").get();
+	const found = db
+		.prepare("SELECT Id FROM Item WHERE Name = 'Headphones'")
+		.get();
 
 	const foundRes = await fetch(`${url}/items/${found.Id}/matches`);
 	const missingRes = await fetch(`${url}/items/999999/matches`);
@@ -266,8 +321,10 @@ test('GET items shows where a claimed report can be picked up', async () => {
 });
 
 // small helpers for the claim tests
-const idOf = (name) => db.prepare('SELECT Id FROM Item WHERE Name = ?').get(name).Id;
-const statusOf = (name) => db.prepare('SELECT Status FROM Item WHERE Name = ?').get(name).Status;
+const idOf = (name) =>
+	db.prepare('SELECT Id FROM Item WHERE Name = ?').get(name).Id;
+const statusOf = (name) =>
+	db.prepare('SELECT Status FROM Item WHERE Name = ?').get(name).Status;
 const claim = (lostId, foundItemId) =>
 	fetch(`${url}/items/${lostId}/claim`, {
 		method: 'POST',
@@ -282,7 +339,10 @@ test('POST claim holds the found item and makes the report ready for pickup', as
 	assert.equal(res.status, 201);
 	assert.equal(statusOf('Black Wallet'), 'ready');
 	assert.equal(statusOf('Wallet'), 'held');
-	assert.equal(db.prepare('SELECT COUNT(*) AS count FROM Claim').get().count, 1);
+	assert.equal(
+		db.prepare('SELECT COUNT(*) AS count FROM Claim').get().count,
+		1,
+	);
 });
 
 test('POST claim for an item that is not a match is rejected', async () => {
@@ -298,7 +358,10 @@ test('POST claim twice is rejected the second time', async () => {
 	const res = await claim(idOf('Black Wallet'), idOf('Wallet'));
 
 	assert.equal(res.status, 409);
-	assert.equal(db.prepare('SELECT COUNT(*) AS count FROM Claim').get().count, 1);
+	assert.equal(
+		db.prepare('SELECT COUNT(*) AS count FROM Claim').get().count,
+		1,
+	);
 });
 
 // Test POST cancel
@@ -372,13 +435,17 @@ test('GET items shows staff who a held found item is for', async () => {
 
 // Test DELETE
 const remove = (id) => fetch(`${url}/items/${id}`, { method: 'DELETE' });
-const countOf = (table) => db.prepare(`SELECT COUNT(*) AS count FROM ${table}`).get().count;
+const countOf = (table) =>
+	db.prepare(`SELECT COUNT(*) AS count FROM ${table}`).get().count;
 
 test('DELETE a lost report also removes its contact info', async () => {
 	const res = await remove(idOf('Black Wallet'));
 
 	assert.equal(res.status, 200);
-	assert.equal(db.prepare("SELECT 1 FROM Item WHERE Name = 'Black Wallet'").get(), undefined);
+	assert.equal(
+		db.prepare("SELECT 1 FROM Item WHERE Name = 'Black Wallet'").get(),
+		undefined,
+	);
 	assert.equal(countOf('LostReportContact'), 0);
 });
 

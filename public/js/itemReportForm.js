@@ -86,3 +86,8 @@ class ItemReportForm {
 		this.messageElement.textContent = message;
 	}
 }
+
+// export for testing
+if (typeof module !== 'undefined') {
+	module.exports = ItemReportForm;
+}

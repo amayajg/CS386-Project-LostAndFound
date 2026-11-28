@@ -36,3 +36,6 @@ class Popup {
 		});
 	}
 }
+if (typeof module !== 'undefined') {
+	module.exports = Popup;
+}
