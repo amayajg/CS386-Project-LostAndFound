@@ -31,8 +31,10 @@ class ItemReportForm {
 				body: JSON.stringify(item),
 			});
 
+			// Fix: accepting AI suggestion from D6
 			if (!response.ok) {
-				throw new Error('Failed to submit item');
+				const error = await response.json().catch(() => ({}));
+				throw new Error(error.error || 'Failed to submit item');
 			}
 
 			const savedItem = await response.json();
@@ -40,7 +42,10 @@ class ItemReportForm {
 			this.form.reset();
 		} catch (error) {
 			console.error(error);
-			this.showMessage('Failed to report the item. Please try again.');
+			// Fix: accepting AI suggestion from D6
+			this.showMessage(
+				error.message || 'Failed to report the item. Please try again.',
+			);
 		} finally {
 			this.submitButton.disabled = false;
 		}
