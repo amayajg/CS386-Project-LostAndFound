@@ -1,6 +1,6 @@
 // this file will handle http request for search and/or add items
 const express = require('express');
-const { db } = require('./db');
+const { db, inTransaction } = require('./db');
 const { findPotentialMatch } = require('./matching');
 const router = express.Router();
 
@@ -200,20 +200,14 @@ router.post('/:id/claim', (req, res) => {
 		}
 
 		// save the claim and both new statuses together
-		let result;
-		try {
-			db.exec('BEGIN');
-			result = db
-				.prepare('INSERT INTO Claim (LostItemId, FoundItemId) VALUES (?, ?)')
-				.run(lostItemId, foundItemId);
+		const result = inTransaction(() => {
 			const setStatus = db.prepare('UPDATE Item SET Status = ? WHERE Id = ?');
 			setStatus.run('ready', lostItemId);
 			setStatus.run('held', foundItemId);
-			db.exec('COMMIT');
-		} catch (error) {
-			db.exec('ROLLBACK');
-			throw error;
-		}
+			return db
+				.prepare('INSERT INTO Claim (LostItemId, FoundItemId) VALUES (?, ?)')
+				.run(lostItemId, foundItemId);
+		});
 
 		return res.status(201).json({
 			id: Number(result.lastInsertRowid),
@@ -254,16 +248,11 @@ router.post('/:id/pickup', (req, res) => {
 		}
 
 		// close the report and the found item together
-		try {
-			db.exec('BEGIN');
+		inTransaction(() => {
 			const setStatus = db.prepare("UPDATE Item SET Status = 'resolved' WHERE Id = ?");
 			setStatus.run(claim.LostItemId);
 			setStatus.run(claim.FoundItemId);
-			db.exec('COMMIT');
-		} catch (error) {
-			db.exec('ROLLBACK');
-			throw error;
-		}
+		});
 
 		return res.status(200).json({ message: 'Item picked up' });
 	} catch (error) {
@@ -398,20 +387,17 @@ router.post('/', (req, res) => {
 
 
         // Save item and contact information together
-        let result;
-
-        try {
-            db.exec('BEGIN');
-
-            result = command.run(
+        const result = inTransaction(() => {
+            const itemResult = command.run(
                 type,
                 name.trim(),
                 categoryId,
-            	optionalText(color),
+                optionalText(color),
                 optionalText(brand),
                 description.trim(),
                 date,
                 locationId,
+                // a new item always starts at the beginning of its lifecycle;
                 // later statuses are only set by the claim, pickup and cancel routes
                 type === 'found' ? 'unclaimed' : 'open',
             );
@@ -424,17 +410,14 @@ router.post('/', (req, res) => {
                 `);
 
                 contactCommand.run(
-                    Number(result.lastInsertRowid),
+                    Number(itemResult.lastInsertRowid),
                     phone?.trim() || null,
                     email?.trim() || null
                 );
             }
 
-            db.exec('COMMIT');
-        } catch (error) {
-            db.exec('ROLLBACK');
-            throw error;
-        }
+            return itemResult;
+        });
 
         return res.status(201).json({
             id: Number(result.lastInsertRowid),
@@ -568,18 +551,12 @@ router.delete('/:id', (req, res) => {
 
 		// rows in other tables point at the item, so delete them first
 		// (foreign keys are enforced), all in one transaction
-		let result;
-		try {
-			db.exec('BEGIN');
+		const result = inTransaction(() => {
 			db.prepare('DELETE FROM Claim WHERE LostItemId = ? OR FoundItemId = ?').run(itemId, itemId);
 			db.prepare('DELETE FROM LostReportContact WHERE ItemId = ?').run(itemId);
 			db.prepare('DELETE FROM Image WHERE ItemId = ?').run(itemId);
-			result = db.prepare('DELETE FROM Item WHERE Id = ?').run(itemId);
-			db.exec('COMMIT');
-		} catch (error) {
-			db.exec('ROLLBACK');
-			throw error;
-		}
+			return db.prepare('DELETE FROM Item WHERE Id = ?').run(itemId);
+		});
 
 		if (result.changes === 0) {
 			return res.status(404).json({
