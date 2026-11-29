@@ -1,2 +1,5 @@
 node_modules/
 **/*.db
+# Playwright output (npm run test:acceptance)
+playwright-report/
+test-results/
