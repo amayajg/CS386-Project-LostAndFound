@@ -4,6 +4,15 @@ const { db } = require('./db');
 const { findPotentialMatch } = require('./matching');
 const router = express.Router();
 
+// The statuses each type of item can have
+const STATUSES = {
+	lost: ['open', 'ready', 'resolved', 'cancelled'],
+	found: ['unclaimed', 'held', 'resolved', 'cancelled'],
+};
+// statuses that belong to a claim: only the claim and pickup routes set
+// or leave them, so the Claim row and both items always agree
+const CLAIM_STATUSES = ['ready', 'held'];
+
 // (used by the matches and claim routes)
 const MATCH_ITEM_SQL = `
 	SELECT i.Id AS id, i.Type AS type, i.Name AS name,
@@ -317,7 +326,6 @@ router.post('/', (req, res) => {
 		description,
 		date,
 		locationId,
-		status,
 		phone,
     	email
 	} = req.body || {};
@@ -389,7 +397,8 @@ router.post('/', (req, res) => {
                 description,
                 date,
                 locationId,
-                status || (type === 'found' ? 'unclaimed' : 'open'),
+                // later statuses are only set by the claim, pickup and cancel routes
+                type === 'found' ? 'unclaimed' : 'open',
             );
 
             // Save contact information for lost items only
@@ -445,18 +454,35 @@ router.put('/:id', (req, res) => {
 		});
 	}
 	if (
-		(type !== 'lost' && type !== 'found' ||
-			typeof name !== 'string' ||
-			!name.trim() ||
-			typeof status !== 'string' ||
-			!status.trim()
-		)
+		(type !== 'lost' && type !== 'found') ||
+		typeof name !== 'string' ||
+		!name.trim() ||
+		!STATUSES[type].includes(status)
 	) {
 		return res.status(400).json({
 			error: 'Invalid or missing item details'
 		});
 	}
 	try {
+		const current = db.prepare('SELECT Type, Status FROM Item WHERE Id = ?').get(itemId);
+
+		if (!current) {
+			return res.status(404).json({
+				error: 'Item not found'
+			});
+		}
+
+		// a claimed item's type and status can't be edited, and an edit can't
+		// claim an item; otherwise the Claim row and the items would disagree
+		const statusChanged = status !== current.Status || type !== current.Type;
+		if (
+			statusChanged &&
+			(CLAIM_STATUSES.includes(current.Status) || CLAIM_STATUSES.includes(status))
+		) {
+			return res.status(409).json({
+				error: 'Held and ready-for-pickup items change status only by claiming or picking up.'
+			});
+		}
 		const command = db.prepare(`
 		UPDATE Item
 		SET 
@@ -475,7 +501,7 @@ router.put('/:id', (req, res) => {
 			color?.trim() || null,
 			brand?.trim() || null,
 			description?.trim() || null,
-			status.trim(),
+			status,
 			itemId
 
 		);
