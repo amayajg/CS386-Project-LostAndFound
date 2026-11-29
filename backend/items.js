@@ -50,10 +50,10 @@ const optionalText = (value) => value?.trim() || null;
 // (used by the matches and claim routes)
 const MATCH_ITEM_SQL = `
 	SELECT i.Id AS id, i.Type AS type, i.Name AS name,
-	       i.CategoryId AS categoryId, c.Name AS categoryName,
-	       i.Color AS color, i.Brand AS brand, i.Description AS description,
-	       i.Date AS date, i.LocationId AS locationId, l.Name AS locationName,
-	       i.Status AS status
+		   i.CategoryId AS categoryId, c.Name AS categoryName,
+		   i.Color AS color, i.Brand AS brand, i.Description AS description,
+		   i.Date AS date, i.LocationId AS locationId, l.Name AS locationName,
+		   i.Status AS status
 	FROM Item i
 	LEFT JOIN Category c ON c.Id = i.CategoryId
 	LEFT JOIN Location l ON l.Id = i.LocationId`;
@@ -72,11 +72,11 @@ router.get('/', (req, res) => {
 	// know whose ID to check at pickup (both null for everything else)
 	let sql = `
 		SELECT i.Id AS id, i.Type AS type, i.Name AS name,
-		       i.CategoryId AS categoryId, c.Name AS categoryName,
-		       i.Color AS color, i.Brand AS brand, i.Description AS description,
-		       i.Date AS date, i.LocationId AS locationId, l.Name AS locationName,
-		       i.Status AS status, i.ReportedBy AS reportedBy,
-		       pl.Name AS pickupLocationName, hrc.Email AS heldForEmail
+			   i.CategoryId AS categoryId, c.Name AS categoryName,
+			   i.Color AS color, i.Brand AS brand, i.Description AS description,
+			   i.Date AS date, i.LocationId AS locationId, l.Name AS locationName,
+			   i.Status AS status, i.ReportedBy AS reportedBy,
+			   pl.Name AS pickupLocationName, hrc.Email AS heldForEmail
 		FROM Item i
 		LEFT JOIN Category c ON c.Id = i.CategoryId
 		LEFT JOIN Location l ON l.Id = i.LocationId
@@ -294,37 +294,37 @@ router.post('/:id/cancel', (req, res) => {
 // POST /api/v1/items/check-duplicate
 // Check whether an item already exists
 router.post('/check-duplicate', (req, res) => {
-    const { type, name, categoryId, locationId } = req.body || {};
+	const { type, name, categoryId, locationId } = req.body || {};
 
-    // Check required fields
-    if (!type || typeof name !== 'string' || !name.trim() || !categoryId || !locationId) {
-        return res.status(400).json({
-            error: 'Missing required fields'
-        });
-    }
+	// Check required fields
+	if (!type || typeof name !== 'string' || !name.trim() || !categoryId || !locationId) {
+		return res.status(400).json({
+			error: 'Missing required fields'
+		});
+	}
 	// try to check for duplicate item in the database
-    try {
-        const duplicate = findDuplicate(type, name, categoryId, locationId);
+	try {
+		const duplicate = findDuplicate(type, name, categoryId, locationId);
 		// if duplicate exists, return early
-        if (duplicate) {
-            return res.status(200).json({
-                duplicate: true,
-                message: 'A similar item already exists'
-            });
-        }
-        // if no duplicate exists, return no duplicate found
-        return res.status(200).json({
-            duplicate: false,
-            message: 'No duplicate found'
-        });
+		if (duplicate) {
+			return res.status(200).json({
+				duplicate: true,
+				message: 'A similar item already exists'
+			});
+		}
+		// if no duplicate exists, return no duplicate found
+		return res.status(200).json({
+			duplicate: false,
+			message: 'No duplicate found'
+		});
 
-    } catch (error) {
-        console.error('Duplicate check error:', error);
+	} catch (error) {
+		console.error('Duplicate check error:', error);
 
-        return res.status(500).json({
-            error: 'Failed to check duplicates'
-        });
-    }
+		return res.status(500).json({
+			error: 'Failed to check duplicates'
+		});
+	}
 });
 
 // POST /api/v1/items
@@ -342,7 +342,7 @@ router.post('/', (req, res) => {
 		date,
 		locationId,
 		phone,
-    	email
+		email
 	} = req.body || {};
 
 	// validation of required fields
@@ -379,50 +379,50 @@ router.post('/', (req, res) => {
 		// if no duplicate exists, proceed with insertion
 		// declare and define SQL for safe insertion to SQLite
 		const command = db.prepare(`
-        INSERT INTO Item (
-            Type, Name, CategoryId, Color, Brand,
-            Description, Date, LocationId, Status
-        )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+		INSERT INTO Item (
+			Type, Name, CategoryId, Color, Brand,
+			Description, Date, LocationId, Status
+		)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
 
 
-        // Save item and contact information together
-        const result = inTransaction(() => {
-            const itemResult = command.run(
-                type,
-                name.trim(),
-                categoryId,
-                optionalText(color),
-                optionalText(brand),
-                description.trim(),
-                date,
-                locationId,
-                // a new item always starts at the beginning of its lifecycle;
-                // later statuses are only set by the claim, pickup and cancel routes
-                type === 'found' ? 'unclaimed' : 'open',
-            );
+		// Save item and contact information together
+		const result = inTransaction(() => {
+			const itemResult = command.run(
+				type,
+				name.trim(),
+				categoryId,
+				optionalText(color),
+				optionalText(brand),
+				description.trim(),
+				date,
+				locationId,
+				// a new item always starts at the beginning of its lifecycle;
+				// later statuses are only set by the claim, pickup and cancel routes
+				type === 'found' ? 'unclaimed' : 'open',
+			);
 
-            // Save contact information for lost items only
-            if (type === 'lost') {
-                const contactCommand = db.prepare(`
-                    INSERT INTO LostReportContact (ItemId, Phone, Email)
-                    VALUES (?, ?, ?)
-                `);
+			// Save contact information for lost items only
+			if (type === 'lost') {
+				const contactCommand = db.prepare(`
+					INSERT INTO LostReportContact (ItemId, Phone, Email)
+					VALUES (?, ?, ?)
+				`);
 
-                contactCommand.run(
-                    Number(itemResult.lastInsertRowid),
-                    phone?.trim() || null,
-                    email?.trim() || null
-                );
-            }
+				contactCommand.run(
+					Number(itemResult.lastInsertRowid),
+					phone?.trim() || null,
+					email?.trim() || null
+				);
+			}
 
-            return itemResult;
-        });
+			return itemResult;
+		});
 
-        return res.status(201).json({
-            id: Number(result.lastInsertRowid),
-            message: 'Item created successfully',
-        });
+		return res.status(201).json({
+			id: Number(result.lastInsertRowid),
+			message: 'Item created successfully',
+		});
 
 
 	} catch (error) {
