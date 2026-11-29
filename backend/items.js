@@ -29,6 +29,24 @@ function findDuplicate(type, name, categoryId, locationId) {
 	`).get(type, name.trim(), categoryId, locationId);
 }
 
+// Checks the text fields that create (POST) and edit (PUT) share, so both
+// routes accept and reject the same values. Color and brand are optional.
+function hasValidText({ type, name, description, color, brand }) {
+	const isText = (value) => typeof value === 'string' && value.trim() !== '';
+	const isOptionalText = (value) => value == null || typeof value === 'string';
+
+	return (
+		(type === 'lost' || type === 'found') &&
+		isText(name) &&
+		isText(description) &&
+		isOptionalText(color) &&
+		isOptionalText(brand)
+	);
+}
+
+// an optional text field as it is saved: trimmed, or null when empty
+const optionalText = (value) => value?.trim() || null;
+
 // (used by the matches and claim routes)
 const MATCH_ITEM_SQL = `
 	SELECT i.Id AS id, i.Type AS type, i.Name AS name,
@@ -340,11 +358,8 @@ router.post('/', (req, res) => {
 
 	// validation of required fields
 	if (
-		(type !== 'found' && type !== 'lost') ||
-		typeof name !== 'string' ||
-		!name.trim() ||
+		!hasValidText({ type, name, description, color, brand }) ||
 		!categoryId ||
-		!description ||
 		!date ||
 		!locationId
 	) {
@@ -392,9 +407,9 @@ router.post('/', (req, res) => {
                 type,
                 name.trim(),
                 categoryId,
-                color ?? null,
-                brand ?? null,
-                description,
+            	optionalText(color),
+                optionalText(brand),
+                description.trim(),
                 date,
                 locationId,
                 // later statuses are only set by the claim, pickup and cancel routes
@@ -454,9 +469,7 @@ router.put('/:id', (req, res) => {
 		});
 	}
 	if (
-		(type !== 'lost' && type !== 'found') ||
-		typeof name !== 'string' ||
-		!name.trim() ||
+		!hasValidText({ type, name, description, color, brand }) ||
 		!STATUSES[type].includes(status)
 	) {
 		return res.status(400).json({
@@ -498,9 +511,9 @@ router.put('/:id', (req, res) => {
 		const result = command.run(
 			type,
 			name.trim(),
-			color?.trim() || null,
-			brand?.trim() || null,
-			description?.trim() || null,
+			optionalText(color),
+			optionalText(brand),
+			description.trim(),
 			status,
 			itemId
 
