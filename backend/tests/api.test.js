@@ -9,7 +9,7 @@ process.env.DB_PATH = ':memory:';
 const { test, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const app = require('../index'); // loading index.js also runs the migrations
-const { db } = require('../db');
+const { db, inTransaction } = require('../db');
 
 let server;
 let url;
@@ -469,4 +469,16 @@ test('DELETE a picked-up item also removes its claim', async () => {
 	assert.equal(res.status, 200);
 	assert.equal(countOf('Claim'), 0);
 	assert.equal(statusOf('Black Wallet'), 'resolved');
+});
+
+// Test that a failed step undoes the whole transaction
+test('inTransaction undoes every change when a step fails', () => {
+	assert.throws(() =>
+		inTransaction(() => {
+			db.exec("UPDATE Item SET Status = 'resolved' WHERE Name = 'Black Wallet'");
+			throw new Error('a later step failed');
+		}),
+	);
+
+	assert.equal(statusOf('Black Wallet'), 'open');
 });

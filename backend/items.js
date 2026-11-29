@@ -1,16 +1,59 @@
 // this file will handle http request for search and/or add items
 const express = require('express');
-const { db } = require('./db');
+const { db, inTransaction } = require('./db');
 const { findPotentialMatch } = require('./matching');
 const router = express.Router();
+
+// The statuses each type of item can have
+const STATUSES = {
+	lost: ['open', 'ready', 'resolved', 'cancelled'],
+	found: ['unclaimed', 'held', 'resolved', 'cancelled'],
+};
+// statuses that belong to a claim: only the claim and pickup routes set
+// or leave them, so the Claim row and both items always agree
+const CLAIM_STATUSES = ['ready', 'held'];
+
+// Is there already an active item with the same type, name, category and
+// building? Returned or cancelled items don't count, so the same kind of
+// item can be reported again later. (Used by check-duplicate and POST /.)
+function findDuplicate(type, name, categoryId, locationId) {
+	return db.prepare(`
+		SELECT 1
+		FROM Item
+		WHERE Type = ?
+		AND Name = ?
+		AND CategoryId = ?
+		AND LocationId = ?
+		AND Status NOT IN ('resolved', 'cancelled')
+		LIMIT 1
+	`).get(type, name.trim(), categoryId, locationId);
+}
+
+// Checks the text fields that create (POST) and edit (PUT) share, so both
+// routes accept and reject the same values. Color and brand are optional.
+function hasValidText({ type, name, description, color, brand }) {
+	const isText = (value) => typeof value === 'string' && value.trim() !== '';
+	const isOptionalText = (value) => value == null || typeof value === 'string';
+
+	return (
+		(type === 'lost' || type === 'found') &&
+		isText(name) &&
+		isText(description) &&
+		isOptionalText(color) &&
+		isOptionalText(brand)
+	);
+}
+
+// an optional text field as it is saved: trimmed, or null when empty
+const optionalText = (value) => value?.trim() || null;
 
 // (used by the matches and claim routes)
 const MATCH_ITEM_SQL = `
 	SELECT i.Id AS id, i.Type AS type, i.Name AS name,
-	       i.CategoryId AS categoryId, c.Name AS categoryName,
-	       i.Color AS color, i.Brand AS brand, i.Description AS description,
-	       i.Date AS date, i.LocationId AS locationId, l.Name AS locationName,
-	       i.Status AS status
+		   i.CategoryId AS categoryId, c.Name AS categoryName,
+		   i.Color AS color, i.Brand AS brand, i.Description AS description,
+		   i.Date AS date, i.LocationId AS locationId, l.Name AS locationName,
+		   i.Status AS status
 	FROM Item i
 	LEFT JOIN Category c ON c.Id = i.CategoryId
 	LEFT JOIN Location l ON l.Id = i.LocationId`;
@@ -29,11 +72,11 @@ router.get('/', (req, res) => {
 	// know whose ID to check at pickup (both null for everything else)
 	let sql = `
 		SELECT i.Id AS id, i.Type AS type, i.Name AS name,
-		       i.CategoryId AS categoryId, c.Name AS categoryName,
-		       i.Color AS color, i.Brand AS brand, i.Description AS description,
-		       i.Date AS date, i.LocationId AS locationId, l.Name AS locationName,
-		       i.Status AS status, i.ReportedBy AS reportedBy,
-		       pl.Name AS pickupLocationName, hrc.Email AS heldForEmail
+			   i.CategoryId AS categoryId, c.Name AS categoryName,
+			   i.Color AS color, i.Brand AS brand, i.Description AS description,
+			   i.Date AS date, i.LocationId AS locationId, l.Name AS locationName,
+			   i.Status AS status, i.ReportedBy AS reportedBy,
+			   pl.Name AS pickupLocationName, hrc.Email AS heldForEmail
 		FROM Item i
 		LEFT JOIN Category c ON c.Id = i.CategoryId
 		LEFT JOIN Location l ON l.Id = i.LocationId
@@ -157,20 +200,14 @@ router.post('/:id/claim', (req, res) => {
 		}
 
 		// save the claim and both new statuses together
-		let result;
-		try {
-			db.exec('BEGIN');
-			result = db
-				.prepare('INSERT INTO Claim (LostItemId, FoundItemId) VALUES (?, ?)')
-				.run(lostItemId, foundItemId);
+		const result = inTransaction(() => {
 			const setStatus = db.prepare('UPDATE Item SET Status = ? WHERE Id = ?');
 			setStatus.run('ready', lostItemId);
 			setStatus.run('held', foundItemId);
-			db.exec('COMMIT');
-		} catch (error) {
-			db.exec('ROLLBACK');
-			throw error;
-		}
+			return db
+				.prepare('INSERT INTO Claim (LostItemId, FoundItemId) VALUES (?, ?)')
+				.run(lostItemId, foundItemId);
+		});
 
 		return res.status(201).json({
 			id: Number(result.lastInsertRowid),
@@ -211,16 +248,11 @@ router.post('/:id/pickup', (req, res) => {
 		}
 
 		// close the report and the found item together
-		try {
-			db.exec('BEGIN');
+		inTransaction(() => {
 			const setStatus = db.prepare("UPDATE Item SET Status = 'resolved' WHERE Id = ?");
 			setStatus.run(claim.LostItemId);
 			setStatus.run(claim.FoundItemId);
-			db.exec('COMMIT');
-		} catch (error) {
-			db.exec('ROLLBACK');
-			throw error;
-		}
+		});
 
 		return res.status(200).json({ message: 'Item picked up' });
 	} catch (error) {
@@ -262,45 +294,37 @@ router.post('/:id/cancel', (req, res) => {
 // POST /api/v1/items/check-duplicate
 // Check whether an item already exists
 router.post('/check-duplicate', (req, res) => {
-    const { type, name, categoryId, locationId } = req.body || {};
+	const { type, name, categoryId, locationId } = req.body || {};
 
-    // Check required fields
-    if (!type || !name || !categoryId || !locationId) {
-        return res.status(400).json({
-            error: 'Missing required fields'
-        });
-    }
+	// Check required fields
+	if (!type || typeof name !== 'string' || !name.trim() || !categoryId || !locationId) {
+		return res.status(400).json({
+			error: 'Missing required fields'
+		});
+	}
 	// try to check for duplicate item in the database
-    try {
-        const duplicate = db.prepare(`
-            SELECT 1
-            FROM Item
-			WHERE Type = ?
-            AND Name = ?
-            AND CategoryId = ?
-            AND LocationId = ?
-            LIMIT 1
-        `).get(type, name.trim(), categoryId, locationId);
+	try {
+		const duplicate = findDuplicate(type, name, categoryId, locationId);
 		// if duplicate exists, return early
-        if (duplicate) {
-            return res.status(200).json({
-                duplicate: true,
-                message: 'A similar item already exists'
-            });
-        }
-        // if no duplicate exists, return no duplicate found
-        return res.status(200).json({
-            duplicate: false,
-            message: 'No duplicate found'
-        });
+		if (duplicate) {
+			return res.status(200).json({
+				duplicate: true,
+				message: 'A similar item already exists'
+			});
+		}
+		// if no duplicate exists, return no duplicate found
+		return res.status(200).json({
+			duplicate: false,
+			message: 'No duplicate found'
+		});
 
-    } catch (error) {
-        console.error('Duplicate check error:', error);
+	} catch (error) {
+		console.error('Duplicate check error:', error);
 
-        return res.status(500).json({
-            error: 'Failed to check duplicates'
-        });
-    }
+		return res.status(500).json({
+			error: 'Failed to check duplicates'
+		});
+	}
 });
 
 // POST /api/v1/items
@@ -317,18 +341,14 @@ router.post('/', (req, res) => {
 		description,
 		date,
 		locationId,
-		status,
 		phone,
-    	email
+		email
 	} = req.body || {};
 
 	// validation of required fields
 	if (
-		(type !== 'found' && type !== 'lost') ||
-		typeof name !== 'string' ||
-		!name.trim() ||
+		!hasValidText({ type, name, description, color, brand }) ||
 		!categoryId ||
-		!description ||
 		!date ||
 		!locationId
 	) {
@@ -349,15 +369,7 @@ router.post('/', (req, res) => {
 		}
 		
 		// Check for duplicate item before insertion
-		const duplicate = db.prepare(`
-            SELECT 1
-            FROM Item
-			WHERE Type = ?
-            AND Name = ?
-            AND CategoryId = ?
-            AND LocationId = ?
-            LIMIT 1
-        `).get(type, name.trim(), categoryId, locationId);
+		const duplicate = findDuplicate(type, name, categoryId, locationId);
 			// if duplicate exists, return early
 		if (duplicate) {
 			return res.status(400).json({
@@ -367,55 +379,50 @@ router.post('/', (req, res) => {
 		// if no duplicate exists, proceed with insertion
 		// declare and define SQL for safe insertion to SQLite
 		const command = db.prepare(`
-        INSERT INTO Item (
-            Type, Name, CategoryId, Color, Brand,
-            Description, Date, LocationId, Status
-        )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+		INSERT INTO Item (
+			Type, Name, CategoryId, Color, Brand,
+			Description, Date, LocationId, Status
+		)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
 
 
-        // Save item and contact information together
-        let result;
+		// Save item and contact information together
+		const result = inTransaction(() => {
+			const itemResult = command.run(
+				type,
+				name.trim(),
+				categoryId,
+				optionalText(color),
+				optionalText(brand),
+				description.trim(),
+				date,
+				locationId,
+				// a new item always starts at the beginning of its lifecycle;
+				// later statuses are only set by the claim, pickup and cancel routes
+				type === 'found' ? 'unclaimed' : 'open',
+			);
 
-        try {
-            db.exec('BEGIN');
+			// Save contact information for lost items only
+			if (type === 'lost') {
+				const contactCommand = db.prepare(`
+					INSERT INTO LostReportContact (ItemId, Phone, Email)
+					VALUES (?, ?, ?)
+				`);
 
-            result = command.run(
-                type,
-                name.trim(),
-                categoryId,
-                color ?? null,
-                brand ?? null,
-                description,
-                date,
-                locationId,
-                status || (type === 'found' ? 'unclaimed' : 'open'),
-            );
+				contactCommand.run(
+					Number(itemResult.lastInsertRowid),
+					phone?.trim() || null,
+					email?.trim() || null
+				);
+			}
 
-            // Save contact information for lost items only
-            if (type === 'lost') {
-                const contactCommand = db.prepare(`
-                    INSERT INTO LostReportContact (ItemId, Phone, Email)
-                    VALUES (?, ?, ?)
-                `);
+			return itemResult;
+		});
 
-                contactCommand.run(
-                    Number(result.lastInsertRowid),
-                    phone?.trim() || null,
-                    email?.trim() || null
-                );
-            }
-
-            db.exec('COMMIT');
-        } catch (error) {
-            db.exec('ROLLBACK');
-            throw error;
-        }
-
-        return res.status(201).json({
-            id: Number(result.lastInsertRowid),
-            message: 'Item created successfully',
-        });
+		return res.status(201).json({
+			id: Number(result.lastInsertRowid),
+			message: 'Item created successfully',
+		});
 
 
 	} catch (error) {
@@ -445,18 +452,33 @@ router.put('/:id', (req, res) => {
 		});
 	}
 	if (
-		(type !== 'lost' && type !== 'found' ||
-			typeof name !== 'string' ||
-			!name.trim() ||
-			typeof status !== 'string' ||
-			!status.trim()
-		)
+		!hasValidText({ type, name, description, color, brand }) ||
+		!STATUSES[type].includes(status)
 	) {
 		return res.status(400).json({
 			error: 'Invalid or missing item details'
 		});
 	}
 	try {
+		const current = db.prepare('SELECT Type, Status FROM Item WHERE Id = ?').get(itemId);
+
+		if (!current) {
+			return res.status(404).json({
+				error: 'Item not found'
+			});
+		}
+
+		// a claimed item's type and status can't be edited, and an edit can't
+		// claim an item; otherwise the Claim row and the items would disagree
+		const statusChanged = status !== current.Status || type !== current.Type;
+		if (
+			statusChanged &&
+			(CLAIM_STATUSES.includes(current.Status) || CLAIM_STATUSES.includes(status))
+		) {
+			return res.status(409).json({
+				error: 'Held and ready-for-pickup items change status only by claiming or picking up.'
+			});
+		}
 		const command = db.prepare(`
 		UPDATE Item
 		SET 
@@ -472,10 +494,10 @@ router.put('/:id', (req, res) => {
 		const result = command.run(
 			type,
 			name.trim(),
-			color?.trim() || null,
-			brand?.trim() || null,
-			description?.trim() || null,
-			status.trim(),
+			optionalText(color),
+			optionalText(brand),
+			description.trim(),
+			status,
 			itemId
 
 		);
@@ -529,18 +551,12 @@ router.delete('/:id', (req, res) => {
 
 		// rows in other tables point at the item, so delete them first
 		// (foreign keys are enforced), all in one transaction
-		let result;
-		try {
-			db.exec('BEGIN');
+		const result = inTransaction(() => {
 			db.prepare('DELETE FROM Claim WHERE LostItemId = ? OR FoundItemId = ?').run(itemId, itemId);
 			db.prepare('DELETE FROM LostReportContact WHERE ItemId = ?').run(itemId);
 			db.prepare('DELETE FROM Image WHERE ItemId = ?').run(itemId);
-			result = db.prepare('DELETE FROM Item WHERE Id = ?').run(itemId);
-			db.exec('COMMIT');
-		} catch (error) {
-			db.exec('ROLLBACK');
-			throw error;
-		}
+			return db.prepare('DELETE FROM Item WHERE Id = ?').run(itemId);
+		});
 
 		if (result.changes === 0) {
 			return res.status(404).json({

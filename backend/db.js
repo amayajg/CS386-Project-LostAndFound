@@ -14,5 +14,18 @@ module.exports = {
 	query: function (text, ...params) {
 		return db.prepare(text).all(...params);
 	},
+	// Runs work() as one transaction: if any step throws, every change is
+	// undone (ROLLBACK) and the error is passed on. Returns work()'s result.
+	inTransaction: function (work) {
+		db.exec('BEGIN');
+		try {
+			const result = work();
+			db.exec('COMMIT');
+			return result;
+		} catch (error) {
+			db.exec('ROLLBACK');
+			throw error;
+		}
+	},
 	db
 }

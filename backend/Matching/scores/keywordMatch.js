@@ -9,6 +9,14 @@ function keywordMatch(lostItem, foundItem) {
     // Ignore common words that don't tell us much about the item
     const ignoredWords = ['the', 'and', 'for', 'with', 'small', 'large'];
 
+    // Ignore the items' colors too: a shared color already earns points in
+    // attributeMatch, so "Black Bottle" and "Black Thermos" don't count it twice
+    for (const color of [lostItem.color, foundItem.color]) {
+        if (color) {
+            ignoredWords.push(color.toLowerCase().trim());
+        }
+    }
+
     // Find words that appear in both item names
     const sharedWords = lostName.filter(word =>
         word.length > 2 &&

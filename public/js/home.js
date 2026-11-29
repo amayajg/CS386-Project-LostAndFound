@@ -46,11 +46,14 @@ document.addEventListener('DOMContentLoaded', async () => {
 	const openReports = reports.filter(isOpen);
 	const closedReports = reports.filter((report) => !isOpen(report));
 
-	// Look up likely matches for each open report
+	// Look up likely matches for each report that is still searching
+	// (a report that is ready for pickup already has its item)
 	await Promise.all(
-		openReports.map(async (report) => {
-			report.matches = await loadMatches(report.id);
-		}),
+		openReports
+			.filter((report) => report.status === 'open')
+			.map(async (report) => {
+				report.matches = await loadMatches(report.id);
+			}),
 	);
 
 	openReports.forEach((report) => openList.appendChild(buildCard(report)));
@@ -66,7 +69,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 });
 
 // Likely found items for one report (GET /items/:id/matches).
-// If the request fails the card just stays on "Searching".
+// Returns null if the request fails, so the card can say the search failed
+// instead of showing "No likely matches yet".
 async function loadMatches(reportId) {
 	try {
 		const response = await fetch(`/api/v1/items/${reportId}/matches`);
@@ -76,7 +80,7 @@ async function loadMatches(reportId) {
 		return await response.json();
 	} catch (error) {
 		console.error('Failed to load matches:', error);
-		return [];
+		return null;
 	}
 }
 
@@ -105,6 +109,11 @@ function buildCard(report) {
 			badge: 'Matches found',
 			note: matches.length === 1 ? '1 likely match' : `${matches.length} likely matches`,
 		};
+	}
+
+	// the match search failed: say so, rather than "No likely matches yet"
+	if (report.status === 'open' && report.matches === null) {
+		display = { ...display, note: 'Could not check for matches. Reload to try again.' };
 	}
 
 	// a claimed report says where the item is being held

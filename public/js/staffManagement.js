@@ -37,6 +37,11 @@ document.addEventListener('DOMContentLoaded', async () => {
 		});
 	}
 
+	// When the type changes, offer only the statuses for the new type
+	editType.addEventListener('change', () => {
+		statusOptions(editType.value);
+	});
+
 	// Temporary id when editing an item
 	let editingItemId = null;
 
