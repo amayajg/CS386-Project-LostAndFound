@@ -40,9 +40,14 @@
   "scripts": {
     "start": "node index.js",
     "seed": "node seed.js",
-    "test": "node --test"
+    "test": "node --test",
+    "test:integration": "node --test tests/integration/*.test.js",
+    "test:acceptance": "playwright test"
   },
   "dependencies": {
     "express": "^5.2.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.1"
   }
 }
