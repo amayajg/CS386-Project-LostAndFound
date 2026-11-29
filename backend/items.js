@@ -13,6 +13,22 @@ const STATUSES = {
 // or leave them, so the Claim row and both items always agree
 const CLAIM_STATUSES = ['ready', 'held'];
 
+// Is there already an active item with the same type, name, category and
+// building? Returned or cancelled items don't count, so the same kind of
+// item can be reported again later. (Used by check-duplicate and POST /.)
+function findDuplicate(type, name, categoryId, locationId) {
+	return db.prepare(`
+		SELECT 1
+		FROM Item
+		WHERE Type = ?
+		AND Name = ?
+		AND CategoryId = ?
+		AND LocationId = ?
+		AND Status NOT IN ('resolved', 'cancelled')
+		LIMIT 1
+	`).get(type, name.trim(), categoryId, locationId);
+}
+
 // (used by the matches and claim routes)
 const MATCH_ITEM_SQL = `
 	SELECT i.Id AS id, i.Type AS type, i.Name AS name,
@@ -274,22 +290,14 @@ router.post('/check-duplicate', (req, res) => {
     const { type, name, categoryId, locationId } = req.body || {};
 
     // Check required fields
-    if (!type || !name || !categoryId || !locationId) {
+    if (!type || typeof name !== 'string' || !name.trim() || !categoryId || !locationId) {
         return res.status(400).json({
             error: 'Missing required fields'
         });
     }
 	// try to check for duplicate item in the database
     try {
-        const duplicate = db.prepare(`
-            SELECT 1
-            FROM Item
-			WHERE Type = ?
-            AND Name = ?
-            AND CategoryId = ?
-            AND LocationId = ?
-            LIMIT 1
-        `).get(type, name.trim(), categoryId, locationId);
+        const duplicate = findDuplicate(type, name, categoryId, locationId);
 		// if duplicate exists, return early
         if (duplicate) {
             return res.status(200).json({
@@ -357,15 +365,7 @@ router.post('/', (req, res) => {
 		}
 		
 		// Check for duplicate item before insertion
-		const duplicate = db.prepare(`
-            SELECT 1
-            FROM Item
-			WHERE Type = ?
-            AND Name = ?
-            AND CategoryId = ?
-            AND LocationId = ?
-            LIMIT 1
-        `).get(type, name.trim(), categoryId, locationId);
+		const duplicate = findDuplicate(type, name, categoryId, locationId);
 			// if duplicate exists, return early
 		if (duplicate) {
 			return res.status(400).json({
