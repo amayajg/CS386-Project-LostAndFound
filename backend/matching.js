@@ -1,6 +1,11 @@
 //import new matching score calculator
 const { matchingScorer } = require('./Matching/scores/matchingScorer');
 
+//a pair needs at least this many points (out of 100) to be shown as a match
+const MATCH_THRESHOLD = 50;
+//matches with at least this many points are flagged for staff review
+const STAFF_REVIEW_THRESHOLD = 75;
+
 
 //check if 2 items are even able to be compared
 function canCompareItems(lostItem, foundItem) 
@@ -53,7 +58,7 @@ function findPotentialMatch(lostItem, foundItem) {
     const score = calculateMatchScore(lostItem, foundItem);
 
     //only keep matches that receive at least 50 points
-    if (score < 50) {
+    if (score < MATCH_THRESHOLD) {
         return null;
     }
 
@@ -64,7 +69,7 @@ function findPotentialMatch(lostItem, foundItem) {
         score: score,
     
         //flag matches so staff can review
-        requiresStaffReview: score >= 75
+        requiresStaffReview: score >= STAFF_REVIEW_THRESHOLD
     };
 }
 

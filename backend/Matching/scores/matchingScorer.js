@@ -23,17 +23,17 @@ function matchingScorer(lostItem, foundItem) {
         score += 20;
     }
 
-    //add points if reports were submitted within 7 days
+    //add points if the item was found within 7 days after it was lost
+    //(an item can't be found before it was lost, so earlier dates get nothing)
     if (lostItem.date && foundItem.date) {
         const lostDate = new Date(lostItem.date);
         const foundDate = new Date(foundItem.date);
 
         //make sure both dates are valid before comparing them
         if (!isNaN(lostDate.getTime()) && !isNaN(foundDate.getTime())) {
-            const differenceInTime = Math.abs(lostDate - foundDate);
-            const differenceInDays = differenceInTime / (1000 * 60 * 60 * 24);
+            const daysAfterLost = (foundDate - lostDate) / (1000 * 60 * 60 * 24);
 
-            if (differenceInDays <= 7) {
+            if (daysAfterLost >= 0 && daysAfterLost <= 7) {
                 score += 5;
             }
         }
