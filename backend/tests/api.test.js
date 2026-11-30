@@ -68,6 +68,23 @@ test('GET locations returns the seeded locations', async () => {
 	assert.deepEqual(locations[0], { id: '26', name: 'Adel Mathematics' });
 });
 
+// Test GET desks
+test('GET desks returns the seeded lost & found desks', async () => {
+	const res = await fetch(`${url}/desks`);
+	const desks = await res.json();
+
+	assert.equal(res.status, 200);
+	assert.equal(desks.length, 1);
+
+	const sample = desks[0];
+	assert.equal(sample.building, "41");
+	assert.equal(sample.name, "Honors CLC Lost & Found");
+
+	// approximate comparison for coordinates to account for float precision
+	assert(Math.abs(sample.latitude - 35.18562026547325) < 0.0001);
+	assert(Math.abs(sample.longitude - -111.65666962682592) < 0.0001);
+});
+
 // Test GET campus zones
 test('GET zones returns all campus zones', async () => {
 	const res = await fetch(`${url}/zones`);
