@@ -135,12 +135,8 @@ router.get('/', (req, res) => {
 // GET /api/v1/items/:id/matches
 // likely found items for one lost report, best match first
 // Only limited details are returned (no description, color or brand)
-router.get('/:id/matches', (req, res) => {
+router.get('/:id/matches', requireValidIdParam("id"), (req, res) => {
 	const itemId = Number(req.params.id);
-
-	if (!Number.isInteger(itemId)) {
-		return res.status(400).json({ error: 'Invalid item ID' });
-	}
 
 	try {
 		const lostItem = db.prepare(`${MATCH_ITEM_SQL} WHERE i.Id = ?`).get(itemId);
@@ -173,11 +169,14 @@ router.get('/:id/matches', (req, res) => {
 // POST /api/v1/items/:id/claim   body: { foundItemId }
 // The owner of a lost report claims one of its matches.
 // The found item is held for them and the report becomes ready for pickup.
-router.post('/:id/claim', (req, res) => {
+router.post('/:id/claim', requireValidIdParam("id"), (req, res) => {
 	const lostItemId = Number(req.params.id);
 	const foundItemId = Number((req.body || {}).foundItemId);
 
-	if (!Number.isInteger(lostItemId) || !Number.isInteger(foundItemId)) {
+	// not covered by ID validation middleware as it is in the body not
+	// the request parameters, no point in making another validation function
+	// as it is one-off behavior.
+	if (!Number.isInteger(foundItemId)) {
 		return res.status(400).json({ error: 'Invalid item ID' });
 	}
 
@@ -223,12 +222,8 @@ router.post('/:id/claim', (req, res) => {
 // Marks a claimed item as picked up. The id may be the lost report
 // (from the owner's inbox) or the held found item (from the staff page).
 // Both items become "resolved", which closes the report.
-router.post('/:id/pickup', (req, res) => {
+router.post('/:id/pickup', requireValidIdParam("id"), (req, res) => {
 	const itemId = Number(req.params.id);
-
-	if (!Number.isInteger(itemId)) {
-		return res.status(400).json({ error: 'Invalid item ID' });
-	}
 
 	try {
 		const claim = db
@@ -265,12 +260,8 @@ router.post('/:id/pickup', (req, res) => {
 // The owner cancels a lost report they no longer need.
 // Only a report that is still searching can be cancelled; once an item
 // is held for it (status "ready"), it is closed by picking it up instead.
-router.post('/:id/cancel', (req, res) => {
+router.post('/:id/cancel', requireValidIdParam("id"), (req, res) => {
 	const itemId = Number(req.params.id);
-
-	if (!Number.isInteger(itemId)) {
-		return res.status(400).json({ error: 'Invalid item ID' });
-	}
 
 	try {
 		const report = db.prepare('SELECT Type, Status FROM Item WHERE Id = ?').get(itemId);
@@ -434,7 +425,7 @@ router.post('/', (req, res) => {
 });
 
 // Update items that already exist in the database (for the staff management page)
-router.put('/:id', (req, res) => {
+router.put('/:id', requireValidIdParam("id"), (req, res) => {
 	const itemId = Number(req.params.id);
 
 	const {
@@ -445,12 +436,7 @@ router.put('/:id', (req, res) => {
 		description,
 		status
 	} = req.body || {};
-
-	if (!Number.isInteger(itemId)) {
-		return res.status(400).json({
-			error: 'Invalid item ID'
-		});
-	}
+	
 	if (
 		!hasValidText({ type, name, description, color, brand }) ||
 		!STATUSES[type].includes(status)
@@ -521,16 +507,10 @@ router.put('/:id', (req, res) => {
 });
 
 // Delete an item from the database (Also for the staff management page)
-router.delete('/:id', (req, res) => {
+router.delete('/:id', requireValidIdParam("id"), (req, res) => {
 
 	// get the item id from the url
 	const itemId = Number(req.params.id);
-
-	if (!Number.isInteger(itemId)) {
-		return res.status(400).json({
-			error: 'Invalid item ID'
-		});
-	}
 
 	try {
 		// an item that is held for someone can't be removed until it is
@@ -575,5 +555,15 @@ router.delete('/:id', (req, res) => {
 		});
 	}
 });
+
+function requireValidIdParam(paramName) {
+	return (req, res, next) => {
+		if (!Number.isInteger(req.params[paramName])) {
+			return res.status(400).json({ error: 'Invalid item ID' });
+		}
+		
+		next();
+	}
+}
 
 module.exports = router;
