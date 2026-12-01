@@ -1,7 +1,7 @@
 async function checkDuplicates(lostItem) {
     const response = await fetch('/api/v1/items/check-duplicate', {
         method: 'POST',
-            headers: {
+        headers: {
             'Content-Type': 'application/json'
         },
         body: JSON.stringify({
