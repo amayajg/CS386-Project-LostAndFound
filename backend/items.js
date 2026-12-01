@@ -558,7 +558,7 @@ router.delete('/:id', requireValidIdParam("id"), (req, res) => {
 
 function requireValidIdParam(paramName) {
 	return (req, res, next) => {
-		if (!Number.isInteger(req.params[paramName])) {
+		if (!Number.isInteger(Number(req.params[paramName]))) {
 			return res.status(400).json({ error: 'Invalid item ID' });
 		}
 		
