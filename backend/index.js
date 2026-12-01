@@ -120,7 +120,7 @@ app.get('/api/v1/zones', (req, res) => {
 	} catch (error) {
 		console.error('Failed loading zones:', error);
 		return res.status(500).json({
-			error: 'Faliled loading zones',
+			error: 'Failed to load zones.',
 		});
 	}
 });
