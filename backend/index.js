@@ -29,7 +29,7 @@ app.use((req, _, next) => {
 });
 
 // placeholder API route until we have more blocked out
-app.get('/api/v1/health', async (req, res) => {
+app.get('/api/v1/health', (req, res) => {
 	return res.status(200).json({
 		code: 'healthy',
 		message: 'The server is currently healthy.',
