@@ -182,9 +182,9 @@ router.post('/:id/claim', (req, res) => {
 	}
 
 	try {
-		const getItem = db.prepare(`${MATCH_ITEM_SQL} WHERE i.Id = ?`);
-		const lostItem = getItem.get(lostItemId);
-		const foundItem = getItem.get(foundItemId);
+		const getItemStatement = db.prepare(`${MATCH_ITEM_SQL} WHERE i.Id = ?`);
+		const lostItem = getItemStatement.get(lostItemId);
+		const foundItem = getItemStatement.get(foundItemId);
 
 		if (!lostItem || lostItem.type !== 'lost') {
 			return res.status(404).json({ error: 'Lost report not found' });
