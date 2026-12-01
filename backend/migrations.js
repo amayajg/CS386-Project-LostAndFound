@@ -229,6 +229,7 @@ module.exports = [
         ('23', 'NORTH'),
         ('23A', 'NORTH'),
         ('24', 'NORTH'),
+        ('25', 'NORTH'),
         ('26', 'NORTH'),
         ('27', 'NORTH'),
         ('27A', 'NORTH'),
@@ -255,7 +256,6 @@ module.exports = [
         ('96B', 'NORTH'),
 
         -- Central Campus
-        ('25', 'CENTRAL'),
         ('32', 'CENTRAL'),
         ('33A', 'CENTRAL'),
         ('39', 'CENTRAL'),
@@ -357,5 +357,9 @@ module.exports = [
         Base64Data TEXT NOT NULL,
         FOREIGN KEY (ItemId) REFERENCES Item(Id)
         )`,
+
+  // The Health & Learning Center (25) was first listed under Central Campus.
+  // This line moves it to North Campus on databases created before the fix too.
+  `UPDATE LocationZone SET ZoneId = 'NORTH' WHERE LocationId = '25';`,
 
 ];
