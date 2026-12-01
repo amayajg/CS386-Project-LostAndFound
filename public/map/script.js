@@ -75,11 +75,11 @@ map.on('load', async () => {
 
 	const desks = await (await fetch("/api/v1/desks")).json();
 
-	desks.forEach(element => {
+	desks.forEach(desk => {
 		const marker = new maplibregl.Marker();
 		marker.addClassName("marker");
-		marker.setLngLat([element.longitude, element.latitude]);
-		marker.setPopup(new maplibregl.Popup().setText(element.name));
+		marker.setLngLat([desk.longitude, desk.latitude]);
+		marker.setPopup(new maplibregl.Popup().setText(desk.name));
 		marker.addTo(map);
 	});
 
