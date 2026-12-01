@@ -98,7 +98,7 @@ app.get('/api/v1/desks', (req, res) => {
  */
 app.get('/api/v1/zones', (req, res) => {
 	try {
-		let zones = query(`
+		const result = query(`
             SELECT Id AS id, Name AS name, Boundary AS boundary
             FROM Zone
             ORDER BY CASE Id
@@ -111,9 +111,9 @@ app.get('/api/v1/zones', (req, res) => {
 
 		// FIXME: this isn't a good way to do this,
 		// but it works and it's only running three times, so...
-		zones = zones.map(result => {
-			result.boundary = JSON.parse(result.boundary);
-			return result;
+		const zones = result.map(zone => {
+			zone.boundary = JSON.parse(zone.boundary);
+			return zone;
 		});
 
 		return res.status(200).json(zones);
