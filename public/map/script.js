@@ -10,21 +10,25 @@ const map = new maplibregl.Map({
 	canvasContextAttributes: { antialias: true },
 });
 
-// Copy coordinates to clipboard on click
-map.on('click', (e) => {
-	navigator.clipboard.writeText(`[${e.lngLat.lng},${e.lngLat.lat}]`);
-});
-
 map.on('load', async () => {
 	map.setProjection({
 		type: "globe"
-	})
-
-	map.addSource("hillshade", {
-		type: "raster-dem",
-		url: "https://tiles.mapterhorn.com/tilejson.json"
 	});
 
+	setupMapControls();
+
+    setupBaseMapLayers();
+
+	await loadDeskMarkers();
+	await loadZoneLayers();
+});
+
+function setupMapControls() {
+	// Copy coordinates to clipboard on click
+	map.on('click', (e) => {
+		navigator.clipboard.writeText(`[${e.lngLat.lng},${e.lngLat.lat}]`);
+	});
+	
 	map.addControl(
 		new maplibregl.NavigationControl({
 			visualizePitch: true,
@@ -32,57 +36,9 @@ map.on('load', async () => {
 			showCompass: true
 		})
 	);
+}
 
-    const layers = map.getStyle().layers;
-
-    let labelLayerId;
-    for (let i = 0; i < layers.length; i++) {
-        if (layers[i].type === 'symbol' && layers[i].layout['text-field']) {
-            labelLayerId = layers[i].id;
-            break;
-        }
-    }
-
-    map.addSource('openfreemap', {
-        url: `https://tiles.openfreemap.org/planet`,
-        type: 'vector',
-    });
-
-    map.addLayer(
-        {
-            'id': '3d-buildings',
-            'source': 'openfreemap',
-            'source-layer': 'building',
-            'type': 'fill-extrusion',
-            'minzoom': 14,
-            'filter': ['!=', ['get', 'hide_3d'], true],
-            'paint': {
-                'fill-extrusion-color': '#FFFFFF',
-				'fill-extrusion-height': ['get', 'render_height'],
-				'fill-extrusion-opacity': 1.0
-            }
-        },
-        labelLayerId
-    );
-
-	map.addLayer({
-		id: "hills",
-		type: "hillshade",
-		source: "hillshade",
-		layout: { visibility: "visible" },
-		paint: { "hillshade-shadow-color": "#473B24" }
-	}, '3d-buildings');
-
-	const desks = await (await fetch("/api/v1/desks")).json();
-
-	desks.forEach(desk => {
-		const marker = new maplibregl.Marker();
-		marker.addClassName("marker");
-		marker.setLngLat([desk.longitude, desk.latitude]);
-		marker.setPopup(new maplibregl.Popup().setText(desk.name));
-		marker.addTo(map);
-	});
-
+async function loadZoneLayers() {
 	const zoneResponse = await (await fetch("/api/v1/zones")).json();
 
 	const zoneData = { "type": "FeatureCollection", "features": zoneResponse.map(zone => zone.boundary) };
@@ -120,4 +76,73 @@ map.on('load', async () => {
 			"text-field": ['get', 'name'],
 		}
 	});
-});
+}
+
+async function loadDeskMarkers() {
+	const desks = await (await fetch("/api/v1/desks")).json();
+
+	desks.forEach(element => {
+		const marker = new maplibregl.Marker();
+		marker.addClassName("marker");
+		marker.setLngLat([element.longitude, element.latitude]);
+		marker.setPopup(new maplibregl.Popup().setText(element.name));
+		marker.addTo(map);
+	});
+}
+
+function setupBaseMapLayers() {
+	setupBaseMapSources();
+
+	let labelLayerId = findLabelLayerId();
+
+	map.addLayer(
+		{
+			'id': '3d-buildings',
+			'source': 'openfreemap',
+			'source-layer': 'building',
+			'type': 'fill-extrusion',
+			'minzoom': 14,
+			'filter': ['!=', ['get', 'hide_3d'], true],
+			'paint': {
+				'fill-extrusion-color': '#FFFFFF',
+				'fill-extrusion-height': ['get', 'render_height'],
+				'fill-extrusion-opacity': 1.0
+			}
+		},
+		labelLayerId
+	);
+
+	map.addLayer({
+		id: "hills",
+		type: "hillshade",
+		source: "hillshade",
+		layout: { visibility: "visible" },
+		paint: { "hillshade-shadow-color": "#473B24" }
+	}, '3d-buildings');
+}
+
+function setupBaseMapSources() {
+	map.addSource("hillshade", {
+		type: "raster-dem",
+		url: "https://tiles.mapterhorn.com/tilejson.json"
+	});
+
+	map.addSource('openfreemap', {
+		url: `https://tiles.openfreemap.org/planet`,
+		type: 'vector',
+	});
+}
+
+function findLabelLayerId() {
+	const layers = map.getStyle().layers;
+
+	let labelLayerId;
+	for (let i = 0; i < layers.length; i++) {
+		if (layers[i].type === 'symbol' && layers[i].layout['text-field']) {
+			labelLayerId = layers[i].id;
+			break;
+		}
+	}
+	return labelLayerId;
+}
+
